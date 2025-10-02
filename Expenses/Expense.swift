@@ -14,14 +14,16 @@ final class Expense {
     var title: String
     var currency: String
     var amount: Double
+    var exchangeRate: Double
     var date: Date
     var timestamp: Date
-    
-    init(title: String, currency: String, amount: Double, date: Date, timestamp: Date) {
+
+    init(title: String, currency: String, amount: Double, exchangeRate: Double, date: Date, timestamp: Date) {
         self.id = UUID()
         self.title = title
         self.currency = currency
         self.amount = amount
+        self.exchangeRate = exchangeRate
         self.date = date
         self.timestamp = timestamp
     }
