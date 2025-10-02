@@ -77,12 +77,9 @@ struct ContentView: View {
                 }
                 .padding()
                 
-                // Selected month/year total
-                Text("Total for \(monthName(for: selectedMonth)) \(String(selectedYear)): RM \(selectedMonthlyTotal(), specifier: "%.2f")")
-                    .font(.headline)
-                    .padding(.bottom, 5)
+                Divider()
                 
-                // Filters (Year & Month) - shown before the list
+                // Filters (Year & Month)
                 HStack {
                     Picker("Year", selection: $selectedYear) {
                         ForEach(availableYears, id: \.self) { year in
@@ -99,6 +96,11 @@ struct ContentView: View {
                     .pickerStyle(.menu)
                 }
                 .padding(.horizontal)
+                
+                // Selected month/year total
+                Text("Total for \(monthName(for: selectedMonth)) \(String(selectedYear)): RM \(selectedMonthlyTotal(), specifier: "%.2f")")
+                    .font(.headline)
+                    .padding(.bottom, 5)
                 
                 // Expenses list
                 List {
@@ -175,5 +177,5 @@ private let dateFormatter: DateFormatter = {
 
 #Preview {
     ContentView()
-        .modelContainer(for: Expense.self, inMemory: true)
+        .modelContainer(for: Expense.self, inMemory: false)
 }
