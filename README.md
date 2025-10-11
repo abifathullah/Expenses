@@ -25,3 +25,8 @@ Changes to This Privacy Policy
 Support/Contact
 - If you have any questions, please contact me at:
 - abifathullah@icloud.com
+
+Content Rights
+- You retain full ownership and control of all the data and content you enter into [App Name], including your expense records, notes, and any other information.
+- Expenses Log does not access, use, or share your data in any way. All content remains private and stored only on your device.
+- You have the right to access, edit, export, or delete your data at any time.
