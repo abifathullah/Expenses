@@ -7,6 +7,7 @@
 
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Environment(\.modelContext) private var context
@@ -18,6 +19,16 @@ struct ContentView: View {
     @State private var currency: String = "MYR"
     @State private var amount: String = ""
     @State private var date: Date = Date()
+    @State private var category = "Other"
+    @State private var showRecurring = false
+    @State private var showExporter = false
+    @State private var csvDocument: ExpenseCSVDocument?
+    @State private var errorMessage: String?
+    private let categories = ["Food", "Transport", "Shopping", "Bills", "Travel", "Health", "Other"]
+
+    private var selectedMonthDate: Date {
+        Calendar.current.date(from: DateComponents(year: selectedYear, month: selectedMonth, day: 1)) ?? Date()
+    }
 
     // Filters
     @State private var selectedYear: Int = Calendar.current.component(.year, from: Date())
@@ -51,7 +62,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack {
                 HStack {
                     TextField("Expenses", text: $title)
@@ -83,6 +94,16 @@ struct ContentView: View {
                 }
                 .padding()
 
+                HStack {
+                    Label("Category", systemImage: "square.grid.2x2")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("Category", selection: $category) {
+                        ForEach(categories, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden()
+                }
+                .padding(.horizontal)
                 Divider()
 
                 // Filters (Year & Month)
@@ -104,9 +125,19 @@ struct ContentView: View {
                 .padding(.horizontal)
 
                 // Selected month/year total
-                Text("Total for \(monthName(for: selectedMonth)) \(String(selectedYear)): RM \(selectedMonthlyTotal(), specifier: "%.2f")")
-                    .font(.headline)
-                    .padding(.bottom, 5)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("MONTHLY SPENDING · MYR")
+                        .font(.caption.bold()).tracking(1.2)
+                    Text(selectedMonthlyTotal(), format: .currency(code: "MYR"))
+                        .font(.largeTitle.bold())
+                    Text("Converted using the rate saved with each expense")
+                        .font(.caption)
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+                .background(LinearGradient(colors: [.teal, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
+                .padding(.horizontal)
 
                 // Expenses list
                 List {
@@ -115,7 +146,7 @@ struct ContentView: View {
                             VStack(alignment: .leading) {
                                 Text(expense.title)
                                     .font(.headline)
-                                Text("\(expense.date, formatter: dateFormatter)")
+                                Text("\(expense.category) · \(expense.date, formatter: dateFormatter)")
                                     .font(.caption)
                                     .foregroundColor(.gray)
                             }
@@ -138,6 +169,21 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
+                        NavigationLink {
+                            CategoryAnalyticsView(expenses: expenses, selectedMonth: selectedMonthDate)
+                        } label: {
+                            Label("Analytics & Budget", systemImage: "chart.bar.xaxis")
+                        }
+                        Button {
+                            showRecurring = true
+                        } label: {
+                            Label("Recurring Expenses", systemImage: "repeat")
+                        }
+                        Button {
+                            exportExpenses()
+                        } label: {
+                            Label("Export This Month as CSV", systemImage: "square.and.arrow.up")
+                        }
                         Button {
                             showManageCurrencies = true
                         } label: {
@@ -151,7 +197,22 @@ struct ContentView: View {
             .sheet(isPresented: $showManageCurrencies) {
                 ManageCurrenciesView(baseCurrencyCode: "MYR")
             }
+            .sheet(isPresented: $showRecurring) {
+                ManageRecurringExpensesView()
+            }
+            .fileExporter(isPresented: $showExporter, document: csvDocument, contentType: .commaSeparatedText, defaultFilename: "expenses") { result in
+                if case .failure(let error) = result { errorMessage = error.localizedDescription }
+            }
+            .alert("Unable to complete action", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+                Button("OK", role: .cancel) { errorMessage = nil }
+            } message: { Text(errorMessage ?? "") }
+            .tint(.teal)
             .task {
+                do {
+                    try RecurringExpenseGenerator.generateDue(in: ModelContext(context.container))
+                } catch {
+                    errorMessage = "Could not generate recurring expenses: \(error.localizedDescription)"
+                }
                 await ensureDefaultRates()
                 // Ensure the current picker selection is valid
                 if !supportedCurrencies.contains(currency) {
@@ -163,7 +224,11 @@ struct ContentView: View {
 
     // MARK: - Add expense
     private func addExpense() {
-        guard !title.isEmpty, let amt = Double(amount) else { return }
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let amt = Double(amount.replacingOccurrences(of: ",", with: ".")), amt.isFinite, amt > 0 else {
+            errorMessage = "Enter a title and a positive amount."
+            return
+        }
         let rate = currentRate(for: currency)
         let newExpense = Expense(
             title: title,
@@ -173,6 +238,7 @@ struct ContentView: View {
             date: date,
             timestamp: Date(),
         )
+        newExpense.category = category
         context.insert(newExpense)
         do {
             try context.save()
@@ -180,9 +246,19 @@ struct ContentView: View {
             print("Save failed: \(error)")
         }
         title = ""
+        category = "Other"
         currency = "MYR"
         amount = ""
         date = Date()
+    }
+
+    private func exportExpenses() {
+        do {
+            csvDocument = try ExpenseCSVDocument(expenses: filteredExpenses)
+            showExporter = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Delete (from filtered list)
@@ -198,7 +274,8 @@ struct ContentView: View {
     private func selectedMonthlyTotal() -> Double {
         // Convert each expense to base currency using stored exchangeRate
         filteredExpenses
-            .map { $0.amount * (1 / $0.exchangeRate) }
+            .filter { $0.exchangeRate.isFinite && $0.exchangeRate > 0 && $0.amount.isFinite && ($0.amount / $0.exchangeRate).isFinite }
+            .map { $0.amount / $0.exchangeRate }
             .reduce(0, +)
     }
 

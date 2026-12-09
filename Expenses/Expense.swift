@@ -17,6 +17,7 @@ final class Expense {
     var exchangeRate: Double
     var date: Date
     var timestamp: Date
+    var category: String = "Other"
 
     init(title: String, currency: String, amount: Double, exchangeRate: Double, date: Date, timestamp: Date) {
         self.id = UUID()
